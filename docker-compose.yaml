@@ -1,0 +1,164 @@
+version: '3'
+
+services:
+  base: &base
+    build:
+      context: .
+      dockerfile: ./docker/Dockerfile
+      args:
+        BUNDLE_WITHOUT: ''
+        EXECJS_RUNTIME: 'Node'
+        RAILS_ENV: 'development'
+        RAILS_SERVE_STATIC_FILES: 'false'
+    tty: true
+    stdin_open: true
+    image: chatwoot:development
+    env_file: .env
+
+  rails:
+    <<: *base
+    build:
+      context: .
+      dockerfile: ./docker/dockerfiles/rails.Dockerfile
+    image: chatwoot-rails:development
+    volumes:
+      # Run from the image instead of bind-mounting C:\ into Linux: the Windows
+      # mount stalls file stats (public/) and hangs Puma requests.
+      - node_modules:/app/node_modules
+      - packs:/app/public/packs
+      - cache:/app/tmp/cache
+      - bundle:/usr/local/bundle
+      - storage:/app/storage
+    depends_on:
+      - postgres
+      - redis
+      - vite
+      - mailhog
+      - sidekiq
+    ports:
+      - 3000:3000
+    env_file: .env
+    environment:
+      - VITE_DEV_SERVER_HOST=vite
+      # vite_ruby (server-side proxy) reads VITE_RUBY_HOST; without it Rails
+      # falls back to an in-process `vite build` on every request.
+      - VITE_RUBY_HOST=vite
+      - NODE_ENV=development
+      - RAILS_ENV=development
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+
+  sidekiq:
+    <<: *base
+    image: chatwoot-rails:development
+    volumes:
+      - node_modules:/app/node_modules
+      - packs:/app/public/packs
+      - cache:/app/tmp/cache
+      - bundle:/usr/local/bundle
+      - storage:/app/storage
+    depends_on:
+      - postgres
+      - redis
+      - mailhog
+    environment:
+      - NODE_ENV=development
+      - RAILS_ENV=development
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+
+  vite:
+    <<: *base
+    build:
+      context: .
+      dockerfile: ./docker/dockerfiles/vite.Dockerfile
+    image: chatwoot-vite:development
+    volumes:
+      - node_modules:/app/node_modules
+      - packs:/app/public/packs
+      - cache:/app/tmp/cache
+      - bundle:/usr/local/bundle
+    ports:
+      - "3036:3036" # Vite dev server
+    environment:
+      - VITE_DEV_SERVER_HOST=0.0.0.0
+      # vite-plugin-ruby binds the dev server to VITE_RUBY_HOST (default localhost).
+      - VITE_RUBY_HOST=0.0.0.0
+      # Rails proxies asset requests with this Host header; Vite 6 blocks unknown hosts.
+      - __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=vite
+      - NODE_ENV=development
+      - RAILS_ENV=development
+    entrypoint: docker/entrypoints/vite.sh
+    command: bin/vite dev
+
+  gowa:
+    build:
+      context: ../go-whatsapp-web-multidevice
+      dockerfile: docker/golang.Dockerfile
+    image: gowa:local
+    restart: unless-stopped
+    depends_on:
+      - rails
+    ports:
+      # UI/API reachable from the Windows host only; agents talk over the compose network.
+      - "127.0.0.1:3001:3000"
+    env_file:
+      - ../go-whatsapp-web-multidevice/src/.env
+    environment:
+      - APP_HOST=0.0.0.0
+      - APP_PORT=3000
+      # Published only on 127.0.0.1; the API is otherwise unauthenticated.
+      - APP_ALLOW_UNAUTHENTICATED=true
+      - CHATWOOT_ENABLED=true
+      - CHATWOOT_URL=http://rails:3000
+      - CHATWOOT_ALLOWED_HOSTS=rails
+      - CHATWOOT_WEBHOOK_URL=http://gowa:3000/chatwoot/webhook
+      - CHATWOOT_IMPORT_MESSAGES=false
+      # Used only when we explicitly trigger a history sync in single-inbox mode.
+      - CHATWOOT_IMPORT_DB_URI=postgresql://postgres@postgres:5432/chatwoot_dev?sslmode=disable
+    volumes:
+      - gowa_storages:/app/storages
+      - gowa_statics:/app/statics
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: always
+    ports:
+      # Host ports 5432 is already used by a local PostgreSQL service on this machine.
+      - '5433:5432'
+    volumes:
+      # Must match the image's PGDATA; /data/postgres silently kept the DB inside
+      # the container layer, so `docker compose down` destroyed it.
+      - postgres:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=chatwoot
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=
+      # pgvector images reject an empty POSTGRES_PASSWORD; trust auth is fine for local dev.
+      - POSTGRES_HOST_AUTH_METHOD=trust
+
+  redis:
+    image: redis:alpine
+    restart: always
+    command: ["sh", "-c", "redis-server --requirepass \"$REDIS_PASSWORD\""]
+    env_file: .env
+    volumes:
+      - redis:/data/redis
+    ports:
+      - '6379:6379'
+
+  mailhog:
+    image: mailhog/mailhog
+    ports:
+      - 1025:1025
+      - 8025:8025
+
+volumes:
+  postgres:
+  redis:
+  packs:
+  node_modules:
+  cache:
+  bundle:
+  storage:
+  gowa_storages:
+  gowa_statics:
