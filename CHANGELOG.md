@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 while in the `0.x` series. See [VERSIONING.md](VERSIONING.md).
 
+## [Unreleased]
+
+### Added
+
+- `docker-compose.vps.yaml`, `deploy/Caddyfile` and `deploy/README.md`: VPS
+  deployment with automatic HTTPS, private Postgres/Redis/GOWA and a migration
+  path for existing data.
+
+### Changed
+
+- GOWA debug logging disabled and timezone set to `Asia/Kolkata` via compose
+  (works without touching the git-ignored `gowa/src/.env`).
+- Redis pinned to `redis:7-alpine` instead of the floating `redis:alpine`.
+
+### Removed
+
+- Obsolete `version:` key from `docker-compose.yaml`.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added
