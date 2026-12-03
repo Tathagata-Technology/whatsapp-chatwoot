@@ -108,3 +108,13 @@ Procfile.worktree
 
 # Cache that `rake ruby_llm:refresh_models` writes next to the model registry
 config/llm_models.json.published.json
+
+# GOWA (vendored go-whatsapp-web-multidevice): local secrets and runtime data
+/gowa/src/.env
+/gowa/src/storages/
+/gowa/src/statics/
+/gowa/src/*.exe
+/gowa/src/*.db
+/gowa/src/*.db-wal
+/gowa/src/*.db-shm
+/gowa/src/*.log

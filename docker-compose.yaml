@@ -92,7 +92,7 @@ services:
 
   gowa:
     build:
-      context: ../go-whatsapp-web-multidevice
+      context: ./gowa
       dockerfile: docker/golang.Dockerfile
     image: gowa:local
     restart: unless-stopped
@@ -102,7 +102,7 @@ services:
       # UI/API reachable from the Windows host only; agents talk over the compose network.
       - "127.0.0.1:3001:3000"
     env_file:
-      - ../go-whatsapp-web-multidevice/src/.env
+      - ./gowa/src/.env
     environment:
       - APP_HOST=0.0.0.0
       - APP_PORT=3000
